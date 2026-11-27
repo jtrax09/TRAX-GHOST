@@ -1,0 +1,10 @@
+{
+  "plugin_id": "example_header_audit",
+  "name": "Example Header Compliance Plugin",
+  "version": "1.0.0",
+  "description": "Demonstrates the TRAX GHOST plugin contract by auditing header dictionaries.",
+  "author": "TRAX TECHNOLOGIES",
+  "min_app_version": "1.0.0",
+  "entry_point": "main.py:ExampleHeaderAuditPlugin",
+  "permissions": ["read_config"]
+}

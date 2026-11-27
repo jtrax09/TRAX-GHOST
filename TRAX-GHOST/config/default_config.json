@@ -1,0 +1,23 @@
+{
+  "app_name": "TRAX GHOST",
+  "version": "1.0.0",
+  "developer": "TRAX TECHNOLOGIES",
+  "offline_mode": false,
+  "http_timeout_seconds": 8.0,
+  "dns_timeout_seconds": 4.0,
+  "port_scan_timeout_seconds": 1.0,
+  "port_scan_rate_limit_ms": 10,
+  "max_ports_per_scan": 1024,
+  "subdomain_rate_limit_ms": 50,
+  "max_file_hash_mb": 256,
+  "authorized_scope_notice": "Authorized defensive security assessment only",
+  "allow_third_party_plugins": false,
+  "enable_online_ip_enrichment": true,
+  "enable_online_url_reputation": true,
+  "enable_update_checks": true,
+  "update_manifest_url": "https://api.github.com/repos/trax-technologies/trax-ghost/releases/latest",
+  "db_path": "data/trax_ghost.db",
+  "reports_dir": "reports",
+  "plugins_dir": "plugins",
+  "backup_dir": "data/backups"
+}

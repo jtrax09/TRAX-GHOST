@@ -1,0 +1,6 @@
+{
+  "name": "TRAX GHOST v1.0.0",
+  "description": "TRAX GHOST — Advanced Cybersecurity Framework CLI by TRAX TECHNOLOGIES.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
