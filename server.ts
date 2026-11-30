@@ -1,8 +1,9 @@
 import express from "express";
+import fs from "node:fs";
 import http from "node:http";
 import net from "node:net";
 import path from "node:path";
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -11,6 +12,114 @@ const __dirname = path.dirname(__filename);
 const PORT = Number(process.env.PORT || 3000);
 const OSINT_API_HOST = "127.0.0.1";
 const TRAX_DIR = path.resolve(__dirname, "TRAX-GHOST");
+const VENV_DIR = path.join(TRAX_DIR, ".venv");
+
+function resolvePythonBin(): { pyCmd: string; venvBinDir: string | null } {
+  if (process.env.PYTHON_BIN) {
+    return { pyCmd: process.env.PYTHON_BIN, venvBinDir: null };
+  }
+  const unixVenvPy = path.join(VENV_DIR, "bin", "python");
+  if (fs.existsSync(unixVenvPy)) {
+    return { pyCmd: unixVenvPy, venvBinDir: path.dirname(unixVenvPy) };
+  }
+  const winVenvPy = path.join(VENV_DIR, "Scripts", "python.exe");
+  if (fs.existsSync(winVenvPy)) {
+    return { pyCmd: winVenvPy, venvBinDir: path.dirname(winVenvPy) };
+  }
+  return {
+    pyCmd: process.platform === "win32" ? "python" : "python3",
+    venvBinDir: null,
+  };
+}
+
+function hasCorePythonPackages(pyCmd: string): boolean {
+  const probe = spawnSync(
+    pyCmd,
+    ["-c", "import fastapi, uvicorn, sqlalchemy, psutil, ghost.osint.api.app"],
+    {
+      cwd: TRAX_DIR,
+      env: { ...process.env, PYTHONPATH: TRAX_DIR },
+      stdio: "ignore",
+      timeout: 8000,
+    },
+  );
+  return probe.status === 0;
+}
+
+function runShellAsync(cmd: string, cwd = __dirname): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const child = spawn("sh", ["-c", cmd], {
+      cwd,
+      env: { ...process.env, DEBIAN_FRONTEND: "noninteractive" },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    child.stdout?.on("data", (d: Buffer) => process.stdout.write(`[osint-setup] ${d.toString()}`));
+    child.stderr?.on("data", (d: Buffer) => process.stderr.write(`[osint-setup] ${d.toString()}`));
+    child.on("error", reject);
+    child.on("exit", (code) => {
+      if (code === 0) resolve();
+      else reject(new Error(`Command exited with code ${code}: ${cmd}`));
+    });
+  });
+}
+
+let extrasInstallStarted = false;
+
+function ensureOptionalOsintExtrasInBackground(venvPy: string): void {
+  if (extrasInstallStarted || process.platform === "win32") return;
+  extrasInstallStarted = true;
+  const script = [
+    `if ! "${venvPy}" -c "import sherlock_project, holehe, maigret, social_analyzer" 2>/dev/null; then`,
+    `  "${venvPy}" -m pip install -q -r "${path.join(TRAX_DIR, "requirements-osint.txt")}" || true`,
+    `fi`,
+    `if ! command -v exiftool >/dev/null 2>&1 || ! command -v whois >/dev/null 2>&1 || ! command -v dig >/dev/null 2>&1; then`,
+    `  if command -v apt-get >/dev/null 2>&1; then`,
+    `    dpkg --force-confdef --force-confold --configure -a >/dev/null 2>&1 || true`,
+    `    apt-get update -qq && apt-get install -y -qq libimage-exiftool-perl dnsutils whois >/dev/null 2>&1 || true`,
+    `  fi`,
+    `fi`,
+  ].join("\n");
+  void runShellAsync(script, TRAX_DIR).catch((err) => {
+    console.error("[osint-setup] optional extras warning:", err);
+  });
+}
+
+async function ensurePythonEnvironment(): Promise<void> {
+  const { pyCmd } = resolvePythonBin();
+  if (hasCorePythonPackages(pyCmd)) {
+    ensureOptionalOsintExtrasInBackground(pyCmd);
+    return;
+  }
+
+  console.log("[osint-setup] Bootstrapping TRAX GHOST Python environment...");
+  const systemPy = process.platform === "win32" ? "python" : "python3";
+  const venvPy =
+    process.platform === "win32"
+      ? path.join(VENV_DIR, "Scripts", "python.exe")
+      : path.join(VENV_DIR, "bin", "python");
+
+  if (!fs.existsSync(venvPy)) {
+    const createScript = [
+      `"${systemPy}" -m venv "${VENV_DIR}" 2>/dev/null || (`,
+      `  "${systemPy}" -m venv --without-pip "${VENV_DIR}" &&`,
+      `  curl -fsSL https://bootstrap.pypa.io/get-pip.py | "${venvPy}"`,
+      `)`,
+    ].join(" ");
+    await runShellAsync(createScript, TRAX_DIR);
+  } else {
+    const pipCheck = spawnSync(venvPy, ["-m", "pip", "--version"], { stdio: "ignore" });
+    if (pipCheck.status !== 0) {
+      await runShellAsync(`curl -fsSL https://bootstrap.pypa.io/get-pip.py | "${venvPy}"`, TRAX_DIR);
+    }
+  }
+
+  await runShellAsync(
+    `"${venvPy}" -m pip install -q -r "${path.join(TRAX_DIR, "requirements.txt")}" -e "${TRAX_DIR}"`,
+    TRAX_DIR,
+  );
+  console.log("[osint-setup] Core Python backend ready.");
+  ensureOptionalOsintExtrasInBackground(venvPy);
+}
 
 function checkPortOpen(host: string, port: number): Promise<boolean> {
   return new Promise((resolve) => {
@@ -46,9 +155,17 @@ function findFreePort(preferred: number): Promise<number> {
   });
 }
 
-async function waitForPort(host: string, port: number, timeoutMs = 20000): Promise<void> {
+async function waitForPort(
+  host: string,
+  port: number,
+  proc: ChildProcess,
+  timeoutMs = 20000,
+): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
+    if (proc.exitCode !== null) {
+      throw new Error(`OSINT FastAPI backend exited early with code ${proc.exitCode}`);
+    }
     if (await checkPortOpen(host, port)) {
       return;
     }
@@ -58,7 +175,9 @@ async function waitForPort(host: string, port: number, timeoutMs = 20000): Promi
 }
 
 function startPythonBackend(apiPort: number): { proc: ChildProcess } {
-  const pyCmd = process.env.PYTHON_BIN || (process.platform === "win32" ? "python" : "python3");
+  const { pyCmd, venvBinDir } = resolvePythonBin();
+  const basePath = process.env.PATH || "";
+  const effectivePath = venvBinDir ? `${venvBinDir}${path.delimiter}${basePath}` : basePath;
   const proc = spawn(
     pyCmd,
     [
@@ -72,7 +191,7 @@ function startPythonBackend(apiPort: number): { proc: ChildProcess } {
     ],
     {
       cwd: TRAX_DIR,
-      env: { ...process.env, PYTHONUNBUFFERED: "1", PYTHONPATH: TRAX_DIR },
+      env: { ...process.env, PATH: effectivePath, PYTHONUNBUFFERED: "1", PYTHONPATH: TRAX_DIR },
       stdio: ["ignore", "pipe", "pipe"],
     },
   );
@@ -148,14 +267,16 @@ function proxyHttpRequest(
     },
     (targetRes) => {
       const respHeaders = stripHopByHopHeaders(targetRes.headers, false);
-      res.writeHead(targetRes.statusCode || 502, respHeaders);
+      const status = targetRes.statusCode || 500;
+      res.writeHead(status, respHeaders);
       targetRes.pipe(res, { end: true });
     },
   );
 
+  // Return 500 instead of 502/503/504 so upstream reverse proxies do not replace JSON with HTML error pages.
   targetReq.on("error", (err) => {
     if (!res.headersSent) {
-      res.status(502).json({ detail: `OSINT backend unavailable: ${err.message}` });
+      res.status(500).json({ detail: `OSINT backend unavailable: ${err.message}` });
     } else {
       res.end();
     }
@@ -200,14 +321,40 @@ async function main(): Promise<void> {
     : await findFreePort(8765);
 
   let backendProc: ChildProcess | null = null;
-  const backendReadyPromise: Promise<void> = (async () => {
-    if (!(await checkPortOpen(OSINT_API_HOST, apiPort))) {
-      backendProc = startPythonBackend(apiPort).proc;
-      await waitForPort(OSINT_API_HOST, apiPort, 25000);
+  let startingPromise: Promise<void> | null = null;
+  let lastStartupError = "";
+
+  const ensureBackendRunning = async (): Promise<boolean> => {
+    if (await checkPortOpen(OSINT_API_HOST, apiPort)) {
+      lastStartupError = "";
+      return true;
     }
-  })().catch((err) => {
-    console.error("[osint-api] startup error:", err);
-  });
+    if (!startingPromise) {
+      startingPromise = (async () => {
+        try {
+          if (!(await checkPortOpen(OSINT_API_HOST, apiPort))) {
+            await ensurePythonEnvironment();
+            const started = startPythonBackend(apiPort);
+            backendProc = started.proc;
+            await waitForPort(OSINT_API_HOST, apiPort, started.proc, 25000);
+            lastStartupError = "";
+          }
+        } catch (err) {
+          lastStartupError = err instanceof Error ? err.message : String(err);
+          console.error("[osint-api] startup error:", err);
+        } finally {
+          startingPromise = null;
+        }
+      })();
+    }
+    await Promise.race([
+      startingPromise,
+      new Promise<void>((resolve) => setTimeout(resolve, 3500)),
+    ]);
+    return checkPortOpen(OSINT_API_HOST, apiPort);
+  };
+
+  void ensureBackendRunning();
 
   const cleanup = () => {
     if (backendProc && !backendProc.killed) {
@@ -228,7 +375,16 @@ async function main(): Promise<void> {
   app.disable("x-powered-by");
 
   app.use("/api/osint", async (req, res) => {
-    await backendReadyPromise;
+    const ready = await ensureBackendRunning();
+    if (!ready) {
+      res.status(424).json({
+        detail: lastStartupError
+          ? `OSINT backend startup failed: ${lastStartupError}`
+          : "TRAX GHOST Python OSINT backend is initializing. Retrying automatically...",
+        initializing: !lastStartupError,
+      });
+      return;
+    }
     proxyHttpRequest(req, res, apiPort);
   });
 
@@ -267,8 +423,12 @@ async function main(): Promise<void> {
   const server = http.createServer(app);
   server.on("upgrade", (req, socket, head) => {
     if (req.url && req.url.startsWith("/ws/osint/")) {
-      void backendReadyPromise.then(() => {
-        proxyWebSocketUpgrade(req, socket as net.Socket, head, apiPort);
+      void ensureBackendRunning().then((ready) => {
+        if (ready) {
+          proxyWebSocketUpgrade(req, socket as net.Socket, head, apiPort);
+        } else {
+          socket.destroy();
+        }
       });
     } else {
       socket.destroy();

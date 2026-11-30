@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Lock, ShieldAlert, ArrowRight } from "lucide-react";
+import { ArrowRight, Eye, EyeOff, Lock, ShieldAlert } from "lucide-react";
 import type { AuthStatus } from "../types/osint";
 
 interface AuthGateProps {
@@ -10,6 +10,8 @@ interface AuthGateProps {
 export const AuthGate: React.FC<AuthGateProps> = ({ status, onAuthenticate }) => {
   const [passcode, setPasscode] = useState("");
   const [confirmPasscode, setConfirmPasscode] = useState("");
+  const [showPasscode, setShowPasscode] = useState(false);
+  const [showConfirmPasscode, setShowConfirmPasscode] = useState(false);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
@@ -62,14 +64,26 @@ export const AuthGate: React.FC<AuthGateProps> = ({ status, onAuthenticate }) =>
             <label className="block text-xs font-medium text-[#CBD5E1] uppercase tracking-wider mb-1.5">
               {status.claimed ? "Operator Passcode" : "Create Operator Passcode"}
             </label>
-            <input
-              type="password"
-              autoFocus
-              value={passcode}
-              onChange={(e) => setPasscode(e.target.value)}
-              placeholder="Minimum 4 characters"
-              className="w-full bg-[#07090B] border border-[#24303D] rounded-md px-3.5 py-2.5 text-sm font-mono text-white placeholder-[#475569] focus:outline-none focus:border-[#00FF88]"
-            />
+            <div className="relative">
+              <input
+                type={showPasscode ? "text" : "password"}
+                autoFocus
+                value={passcode}
+                onChange={(e) => setPasscode(e.target.value)}
+                placeholder="Minimum 4 characters"
+                className="w-full bg-[#07090B] border border-[#24303D] rounded-md pl-3.5 pr-11 py-2.5 text-sm font-mono text-white placeholder-[#475569] focus:outline-none focus:border-[#00FF88]"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPasscode((prev) => !prev)}
+                aria-label={showPasscode ? "Hide operator passcode" : "Show operator passcode"}
+                aria-pressed={showPasscode}
+                title={showPasscode ? "Hide passcode" : "Show passcode"}
+                className="absolute inset-y-0 right-0 flex items-center px-3 text-[#64748B] hover:text-[#00FF88] transition-colors cursor-pointer"
+              >
+                {showPasscode ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
           </div>
 
           {!status.claimed && (
@@ -77,13 +91,31 @@ export const AuthGate: React.FC<AuthGateProps> = ({ status, onAuthenticate }) =>
               <label className="block text-xs font-medium text-[#CBD5E1] uppercase tracking-wider mb-1.5">
                 Confirm Passcode
               </label>
-              <input
-                type="password"
-                value={confirmPasscode}
-                onChange={(e) => setConfirmPasscode(e.target.value)}
-                placeholder="Re-enter passcode"
-                className="w-full bg-[#07090B] border border-[#24303D] rounded-md px-3.5 py-2.5 text-sm font-mono text-white placeholder-[#475569] focus:outline-none focus:border-[#00FF88]"
-              />
+              <div className="relative">
+                <input
+                  type={showConfirmPasscode ? "text" : "password"}
+                  value={confirmPasscode}
+                  onChange={(e) => setConfirmPasscode(e.target.value)}
+                  placeholder="Re-enter passcode"
+                  className="w-full bg-[#07090B] border border-[#24303D] rounded-md pl-3.5 pr-11 py-2.5 text-sm font-mono text-white placeholder-[#475569] focus:outline-none focus:border-[#00FF88]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowConfirmPasscode((prev) => !prev)}
+                  aria-label={
+                    showConfirmPasscode ? "Hide confirm passcode" : "Show confirm passcode"
+                  }
+                  aria-pressed={showConfirmPasscode}
+                  title={showConfirmPasscode ? "Hide passcode" : "Show passcode"}
+                  className="absolute inset-y-0 right-0 flex items-center px-3 text-[#64748B] hover:text-[#00FF88] transition-colors cursor-pointer"
+                >
+                  {showConfirmPasscode ? (
+                    <EyeOff className="w-4 h-4" />
+                  ) : (
+                    <Eye className="w-4 h-4" />
+                  )}
+                </button>
+              </div>
             </div>
           )}
 

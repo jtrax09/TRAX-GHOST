@@ -1,0 +1,84 @@
+Metadata-Version: 2.4
+Name: trax-ghost
+Version: 1.0.0
+Summary: TRAX GHOST — Advanced Cybersecurity Framework CLI by TRAX TECHNOLOGIES
+Author: TRAX TECHNOLOGIES
+License: Proprietary - TRAX TECHNOLOGIES
+Requires-Python: >=3.10
+Description-Content-Type: text/markdown
+Requires-Dist: rich>=13.0.0
+Requires-Dist: psutil>=5.9.0
+Requires-Dist: dnspython>=2.4.0
+Requires-Dist: requests>=2.31.0
+Requires-Dist: cryptography>=41.0.0
+Requires-Dist: fastapi>=0.92.0
+Requires-Dist: uvicorn[standard]>=0.17.6
+Requires-Dist: sqlalchemy>=1.4.46
+Requires-Dist: alembic>=1.8.1
+Requires-Dist: httpx>=0.24.0
+Requires-Dist: websockets>=10.4
+Requires-Dist: python-whois>=0.8.0
+Requires-Dist: pillow>=9.4.0
+Requires-Dist: python-multipart>=0.0.5
+Provides-Extra: dev
+Requires-Dist: pytest>=7.4.0; extra == "dev"
+Provides-Extra: osint
+Requires-Dist: sherlock-project>=0.16.0; extra == "osint"
+Requires-Dist: maigret>=0.5.0; extra == "osint"
+Requires-Dist: holehe>=1.61; extra == "osint"
+Requires-Dist: social-analyzer>=0.40; extra == "osint"
+Provides-Extra: yara
+Requires-Dist: yara-python>=4.3.0; extra == "yara"
+
+# TRAX GHOST v1.0.0
+
+**Developer:** TRAX TECHNOLOGIES  
+**Mission:** ADVANCED CYBERSECURITY FRAMEWORK  
+**Interface:** Python 3 Terminal CLI (Rich)  
+**Database:** SQLite (`data/trax_ghost.db`)  
+**Supported Platforms:** Windows 11, Linux, Android Termux
+
+---
+
+## Overview
+
+TRAX GHOST is a modular, offline-first defensive cybersecurity CLI framework. It operates seamlessly in both an adaptive Rich interactive terminal dashboard and direct CLI subcommand mode, backed by a versioned SQLite persistence layer.
+
+## Operating Modes
+
+### Interactive Mode
+```bash
+python main.py
+```
+On wide terminals (`>= 96` columns), TRAX GHOST renders a two-column dashboard with numbered modules `[1]–[21]` on the left and live assessment results on the right. On narrow Termux screens, it automatically switches to a stacked vertical layout.
+
+### Direct CLI Mode
+```bash
+trax-ghost system info
+trax-ghost network info
+trax-ghost dns lookup example.com
+trax-ghost website check https://example.com
+trax-ghost crypto hash path/to/file.txt
+trax-ghost phishing analyze https://suspicious.example
+trax-ghost malware analyze path/to/file.bin
+trax-ghost osint dashboard
+trax-ghost osint engines
+trax-ghost osint run domain example.org --engines crtsh,icann_lookup
+trax-ghost osint history
+trax-ghost osint report --format html
+trax-ghost osint serve --host 127.0.0.1 --port 8000
+trax-ghost history list
+trax-ghost reports list
+trax-ghost plugins list
+trax-ghost monitor
+```
+Add `--offline` to force strict offline mode or `--json` for machine-readable output.
+
+## Documentation
+
+- [Installation & Uninstallation Guide](docs/INSTALL.md)
+- [Architecture Overview](docs/ARCHITECTURE.md)
+- [Module Reference](docs/MODULES.md)
+- [Plugin Developer & Security Guide](docs/PLUGINS.md)
+- [Third-Party OSINT Notices & Licenses](THIRD_PARTY_NOTICES.md)
+

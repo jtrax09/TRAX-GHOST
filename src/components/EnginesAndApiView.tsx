@@ -1,5 +1,14 @@
 import React, { useMemo, useState } from "react";
-import { CheckCircle2, Cpu, ExternalLink, FlaskConical, KeyRound, Save } from "lucide-react";
+import {
+  CheckCircle2,
+  Cpu,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  FlaskConical,
+  KeyRound,
+  Save,
+} from "lucide-react";
 import type { OSINTClient } from "../api/osintClient";
 import type { APISettingRecord, EngineInfo } from "../types/osint";
 
@@ -20,6 +29,7 @@ export const EngineManagerView: React.FC<EngineManagerViewProps> = ({
     Record<string, { available: boolean; status: string; details: string }>
   >({});
   const [testingId, setTestingId] = useState<string | null>(null);
+  const [testError, setTestError] = useState("");
 
   const categories = useMemo(
     () => ["all", ...Array.from(new Set(engines.map((e) => e.category)))],
@@ -38,6 +48,7 @@ export const EngineManagerView: React.FC<EngineManagerViewProps> = ({
 
   const handleTest = async (engineId: string) => {
     setTestingId(engineId);
+    setTestError("");
     try {
       const res = await client.testEngine(engineId);
       setTestResults((prev) => ({
@@ -49,6 +60,8 @@ export const EngineManagerView: React.FC<EngineManagerViewProps> = ({
         },
       }));
       onRefresh();
+    } catch (err) {
+      setTestError(err instanceof Error ? err.message : "Failed to test engine.");
     } finally {
       setTestingId(null);
     }
@@ -91,6 +104,12 @@ export const EngineManagerView: React.FC<EngineManagerViewProps> = ({
           </select>
         </div>
       </div>
+
+      {testError && (
+        <div className="bg-[#EF4444]/10 border border-[#EF4444]/30 rounded px-3 py-2 text-xs text-[#FCA5A5]">
+          {testError}
+        </div>
+      )}
 
       <div className="overflow-x-auto bg-[#11151A] border border-[#1F2730] rounded-lg">
         <table className="w-full text-left border-collapse text-xs">
@@ -192,24 +211,34 @@ export const ApiSettingsView: React.FC<ApiSettingsViewProps> = ({
   const [draftRpm, setDraftRpm] = useState<Record<string, number>>({});
   const [draftTimeout, setDraftTimeout] = useState<Record<string, number>>({});
   const [savedMsg, setSavedMsg] = useState<Record<string, string>>({});
+  const [saveErr, setSaveErr] = useState<Record<string, string>>({});
+  const [revealedKeys, setRevealedKeys] = useState<Record<string, boolean>>({});
 
   const handleSave = async (item: APISettingRecord, overrideEnabled?: boolean) => {
     const newKey = draftKeys[item.provider];
     const rpm = draftRpm[item.provider] ?? item.rate_limit_rpm;
     const timeout = draftTimeout[item.provider] ?? item.timeout_seconds;
-    await client.updateApiSetting(item.provider, {
-      ...(newKey !== undefined ? { api_key: newKey } : {}),
-      enabled: overrideEnabled !== undefined ? overrideEnabled : item.enabled,
-      rate_limit_rpm: rpm,
-      timeout_seconds: timeout,
-    });
-    setDraftKeys((prev) => {
-      const next = { ...prev };
-      delete next[item.provider];
-      return next;
-    });
-    setSavedMsg((prev) => ({ ...prev, [item.provider]: "Saved to encrypted vault" }));
-    onRefresh();
+    setSaveErr((prev) => ({ ...prev, [item.provider]: "" }));
+    try {
+      await client.updateApiSetting(item.provider, {
+        ...(newKey !== undefined ? { api_key: newKey } : {}),
+        enabled: overrideEnabled !== undefined ? overrideEnabled : item.enabled,
+        rate_limit_rpm: rpm,
+        timeout_seconds: timeout,
+      });
+      setDraftKeys((prev) => {
+        const next = { ...prev };
+        delete next[item.provider];
+        return next;
+      });
+      setSavedMsg((prev) => ({ ...prev, [item.provider]: "Saved to encrypted vault" }));
+      onRefresh();
+    } catch (err) {
+      setSaveErr((prev) => ({
+        ...prev,
+        [item.provider]: err instanceof Error ? err.message : "Failed to save API configuration.",
+      }));
+    }
   };
 
   return (
@@ -278,9 +307,9 @@ export const ApiSettingsView: React.FC<ApiSettingsViewProps> = ({
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              <div className="sm:col-span-3">
+              <div className="sm:col-span-3 relative">
                 <input
-                  type="password"
+                  type={revealedKeys[item.provider] ? "text" : "password"}
                   value={draftKeys[item.provider] ?? ""}
                   onChange={(e) =>
                     setDraftKeys((prev) => ({ ...prev, [item.provider]: e.target.value }))
@@ -290,8 +319,31 @@ export const ApiSettingsView: React.FC<ApiSettingsViewProps> = ({
                       ? `Stored (${item.key_hint}) — enter new key to replace`
                       : `Enter ${item.env_var_name}`
                   }
-                  className="w-full bg-[#07090B] border border-[#24303D] rounded px-3 py-2 text-xs font-mono text-white placeholder-[#475569] focus:outline-none focus:border-[#00FF88]"
+                  className="w-full bg-[#07090B] border border-[#24303D] rounded pl-3 pr-10 py-2 text-xs font-mono text-white placeholder-[#475569] focus:outline-none focus:border-[#00FF88]"
                 />
+                <button
+                  type="button"
+                  onClick={() =>
+                    setRevealedKeys((prev) => ({
+                      ...prev,
+                      [item.provider]: !prev[item.provider],
+                    }))
+                  }
+                  aria-label={
+                    revealedKeys[item.provider]
+                      ? `Hide ${item.provider} key`
+                      : `Show ${item.provider} key`
+                  }
+                  aria-pressed={Boolean(revealedKeys[item.provider])}
+                  title={revealedKeys[item.provider] ? "Hide key" : "Show key"}
+                  className="absolute inset-y-0 right-0 flex items-center px-2.5 text-[#64748B] hover:text-[#00FF88] transition-colors cursor-pointer"
+                >
+                  {revealedKeys[item.provider] ? (
+                    <EyeOff className="w-3.5 h-3.5" />
+                  ) : (
+                    <Eye className="w-3.5 h-3.5" />
+                  )}
+                </button>
               </div>
 
               <div>
@@ -349,6 +401,11 @@ export const ApiSettingsView: React.FC<ApiSettingsViewProps> = ({
               <div className="flex items-center gap-1.5 text-[11px] font-mono text-[#00FF88]">
                 <CheckCircle2 className="w-3.5 h-3.5" />
                 <span>{savedMsg[item.provider]}</span>
+              </div>
+            )}
+            {saveErr[item.provider] && (
+              <div className="text-[11px] font-mono text-[#FCA5A5]">
+                {saveErr[item.provider]}
               </div>
             )}
           </div>

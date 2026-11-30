@@ -1,0 +1,2 @@
+[console_scripts]
+trax-ghost = ghost.cli.commands:main

@@ -10,6 +10,7 @@ import type {
   NormalizedFinding,
   ProgressEvent,
   ReportRecord,
+  SystemHealthResponse,
 } from "../types/osint";
 
 export class ApiError extends Error {
@@ -51,28 +52,36 @@ export class OSINTClient {
       this.onUnauthorized?.();
       throw new ApiError(401, "Operator session expired or unauthorized.");
     }
+    const rawText = await res.text();
     if (!res.ok) {
       let msg = `HTTP ${res.status}`;
-      try {
-        const rawText = await res.text();
-        if (rawText) {
-          try {
-            const body = JSON.parse(rawText);
-            if (typeof body?.detail === "string") {
-              msg = body.detail;
-            } else {
-              msg = rawText;
-            }
-          } catch {
+      if (rawText) {
+        try {
+          const body = JSON.parse(rawText);
+          if (typeof body?.detail === "string") {
+            msg = body.detail;
+          } else {
             msg = rawText;
           }
+        } catch {
+          msg = rawText.trimStart().startsWith("<")
+            ? `HTTP ${res.status}: OSINT API proxy unavailable.`
+            : rawText;
         }
-      } catch {
-        // ignore read error
       }
       throw new ApiError(res.status, msg);
     }
-    return (await res.json()) as T;
+    try {
+      return JSON.parse(rawText) as T;
+    } catch {
+      if (rawText.trimStart().startsWith("<")) {
+        throw new ApiError(
+          502,
+          "OSINT API returned HTML instead of JSON. Ensure the TRAX GHOST backend server is running.",
+        );
+      }
+      throw new ApiError(502, "OSINT API returned an invalid JSON response.");
+    }
   }
 
   authStatus(): Promise<AuthStatus> {
@@ -90,6 +99,10 @@ export class OSINTClient {
 
   getDashboardStatus(): Promise<DashboardStatus> {
     return this.request<DashboardStatus>("/api/osint/status");
+  }
+
+  getSystemHealth(limit = 120): Promise<SystemHealthResponse> {
+    return this.request<SystemHealthResponse>(`/api/osint/system-health?limit=${limit}`);
   }
 
   async listEngines(): Promise<EngineInfo[]> {

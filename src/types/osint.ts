@@ -1,5 +1,6 @@
 export type PageId =
   | "overview"
+  | "health"
   | "username"
   | "domain"
   | "email"
@@ -160,4 +161,51 @@ export interface ProgressEvent {
   engine_id?: string;
   message: string;
   timestamp?: string;
+}
+
+export interface SystemHealthHistoryPoint {
+  timestamp: string;
+  epoch_ms: number;
+  label: string;
+  cpu_percent: number;
+  ram_percent: number;
+  disk_percent: number;
+  net_rx_kbps: number;
+  net_tx_kbps: number;
+}
+
+export interface SystemHealthProcess {
+  pid: number;
+  name: string;
+  cpu_percent: number;
+  memory_percent: number;
+}
+
+export interface SystemHealthSnapshot extends SystemHealthHistoryPoint {
+  cpu_cores_count: number;
+  cpu_per_core: number[];
+  load_avg: [number, number, number];
+  ram_used_bytes: number;
+  ram_total_bytes: number;
+  swap_percent: number;
+  disk_used_bytes: number;
+  disk_total_bytes: number;
+  net_total_rx_bytes: number;
+  net_total_tx_bytes: number;
+  process_count: number;
+  uptime_seconds: number;
+  system: {
+    platform: string;
+    os_release: string;
+    architecture: string;
+    python_version: string;
+    hostname: string;
+  };
+  top_processes: SystemHealthProcess[];
+}
+
+export interface SystemHealthResponse {
+  current: SystemHealthSnapshot;
+  history: SystemHealthHistoryPoint[];
+  sample_interval_ms: number;
 }

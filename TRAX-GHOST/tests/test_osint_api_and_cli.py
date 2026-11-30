@@ -49,6 +49,20 @@ def test_fastapi_auth_engines_investigation_reports_and_upload(tmp_path: Path) -
     assert stat_res.status_code == 200
     assert stat_res.json()["engines_total"] == 35
 
+    # System Health real-time + historical telemetry (authenticated)
+    unauth_health = client.get("/api/osint/system-health")
+    assert unauth_health.status_code == 401
+
+    health_res = client.get("/api/osint/system-health?limit=30", headers=headers)
+    assert health_res.status_code == 200
+    health_payload = health_res.json()
+    assert "current" in health_payload and "history" in health_payload
+    assert len(health_payload["history"]) >= 1
+    assert "cpu_percent" in health_payload["current"]
+    assert "ram_percent" in health_payload["current"]
+    assert "net_rx_kbps" in health_payload["current"]
+    assert "net_tx_kbps" in health_payload["current"]
+
     # API settings never leak plaintext key
     put_res = client.put(
         "/api/osint/api-settings/virustotal",

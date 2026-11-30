@@ -32,6 +32,7 @@ from pydantic import BaseModel, Field
 from ghost.core.config import ConfigManager
 from ghost.core.constants import APP_NAME, APP_VERSION
 from ghost.core.validators import ValidationError
+from ghost.osint.api.system_health import SystemHealthSampler
 from ghost.osint.db.repository import OSINTRepository
 from ghost.osint.db.session import OSINTDatabase
 from ghost.osint.engine_manager import EngineManager
@@ -219,6 +220,7 @@ def create_osint_app(root_dir: Path | None = None) -> FastAPI:
     auth_mgr = OperatorAuthManager(config)
     limiter = SlidingWindowRateLimiter()
     ws_hub = WSProgressHub()
+    health_sampler = SystemHealthSampler(interval_seconds=1.5, max_samples=300)
 
     allowed_origins = ["http://127.0.0.1:3000", "http://localhost:3000"]
     app_url = os.environ.get("APP_URL", "").strip().rstrip("/")
@@ -238,6 +240,11 @@ def create_osint_app(root_dir: Path | None = None) -> FastAPI:
     @app.on_event("startup")
     async def _capture_loop() -> None:
         ws_hub.set_loop(asyncio.get_running_loop())
+        health_sampler.start()
+
+    @app.on_event("shutdown")
+    async def _stop_telemetry() -> None:
+        health_sampler.stop()
 
     def require_operator(
         request: Request,
@@ -295,6 +302,14 @@ def create_osint_app(root_dir: Path | None = None) -> FastAPI:
         stats = repo.get_dashboard_stats()
         stats["offline_mode"] = config.offline_mode
         return stats
+
+    @app.get("/api/osint/system-health")
+    def get_system_health(
+        limit: int = 120,
+        _op: str = Depends(require_operator),
+    ) -> dict[str, Any]:
+        clamped = max(1, min(limit, 300))
+        return health_sampler.get_snapshot(limit=clamped)
 
     @app.post("/api/osint/investigations")
     def create_investigation(

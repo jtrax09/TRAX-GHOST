@@ -32,6 +32,8 @@ import {
 } from "./components/HistoryAndReportsView";
 import { ImageForensicsView } from "./components/ImageForensicsView";
 import { LinkGraphCanvas } from "./components/LinkGraphCanvas";
+import { SystemHealthView } from "./components/SystemHealthView";
+import { Area, AreaChart, ResponsiveContainer, Tooltip, YAxis } from "recharts";
 import type {
   APISettingRecord,
   AuthStatus,
@@ -41,6 +43,7 @@ import type {
   LinkGraphData,
   PageId,
   ReportRecord,
+  SystemHealthResponse,
 } from "./types/osint";
 
 interface NavItem {
@@ -52,6 +55,7 @@ interface NavItem {
 
 const NAV_ITEMS: NavItem[] = [
   { id: "overview", label: "OSINT Overview", section: "Overview", icon: LayoutDashboard },
+  { id: "health", label: "System Health", section: "Overview", icon: Activity },
   { id: "username", label: "Username Intelligence", section: "Intelligence", icon: UserSearch },
   { id: "domain", label: "Domain Intelligence", section: "Intelligence", icon: Globe },
   { id: "email", label: "Email Security", section: "Intelligence", icon: Mail },
@@ -77,12 +81,14 @@ export default function App() {
   const [investigations, setInvestigations] = useState<InvestigationRecord[]>([]);
   const [apiSettings, setApiSettings] = useState<APISettingRecord[]>([]);
   const [reports, setReports] = useState<ReportRecord[]>([]);
+  const [overviewHealth, setOverviewHealth] = useState<SystemHealthResponse | null>(null);
 
   const [linkInvId, setLinkInvId] = useState<number>(0);
   const [linkGraph, setLinkGraph] = useState<LinkGraphData | null>(null);
   const [linkNotice, setLinkNotice] = useState("");
   const [loading, setLoading] = useState(false);
   const [syncError, setSyncError] = useState("");
+  const [authError, setAuthError] = useState("");
 
   const client = useMemo(
     () =>
@@ -96,13 +102,11 @@ export default function App() {
     try {
       const st = await client.authStatus();
       setAuthStatus(st);
-    } catch {
-      setAuthStatus({
-        claimed: false,
-        auth_required: true,
-        app_name: "TRAX GHOST",
-        version: "1.0.0",
-      });
+      setAuthError("");
+    } catch (err) {
+      setAuthError(
+        err instanceof Error ? err.message : "Connecting to TRAX GHOST OSINT backend...",
+      );
     }
   }, [client]);
 
@@ -110,23 +114,33 @@ export default function App() {
     void loadAuthStatus();
   }, [loadAuthStatus]);
 
+  useEffect(() => {
+    if (authStatus) return;
+    const timer = window.setInterval(() => {
+      void loadAuthStatus();
+    }, 2000);
+    return () => window.clearInterval(timer);
+  }, [authStatus, loadAuthStatus]);
+
   const refreshAll = useCallback(async () => {
     if (!client.hasToken()) return;
     setLoading(true);
     setSyncError("");
     try {
-      const [st, engs, invs, apis, reps] = await Promise.all([
+      const [st, engs, invs, apis, reps, health] = await Promise.all([
         client.getDashboardStatus(),
         client.listEngines(),
         client.listInvestigations(undefined, 100),
         client.listApiSettings(),
         client.listReports(),
+        client.getSystemHealth(40),
       ]);
       setDashboard(st);
       setEngines(engs);
       setInvestigations(invs);
       setApiSettings(apis);
       setReports(reps);
+      setOverviewHealth(health);
       if (invs.length > 0 && linkInvId === 0) {
         setLinkInvId(invs[0].id);
       }
@@ -142,6 +156,17 @@ export default function App() {
       void refreshAll();
     }
   }, [unlocked, refreshAll]);
+
+  useEffect(() => {
+    if (!unlocked || activePage !== "overview") return;
+    const timer = window.setInterval(() => {
+      void client
+        .getSystemHealth(40)
+        .then(setOverviewHealth)
+        .catch(() => {});
+    }, 2500);
+    return () => window.clearInterval(timer);
+  }, [unlocked, activePage, client]);
 
   useEffect(() => {
     if (unlocked && activePage === "link" && linkInvId > 0) {
@@ -185,8 +210,23 @@ export default function App() {
 
   if (!authStatus) {
     return (
-      <div className="min-h-screen bg-[#07090B] flex items-center justify-center font-mono text-xs text-[#94A3B8]">
-        Connecting to TRAX GHOST OSINT Engine...
+      <div className="min-h-screen bg-[#07090B] flex flex-col items-center justify-center p-6 text-center gap-4">
+        <div className="font-mono text-xs text-[#00FF88]">
+          {authError ? "Initializing TRAX GHOST OSINT Engine..." : "Connecting to TRAX GHOST OSINT Engine..."}
+        </div>
+        {authError && (
+          <div className="max-w-md bg-[#11151A] border border-[#1F2730] rounded-md px-4 py-3 text-xs font-mono text-[#94A3B8] space-y-3">
+            <div>{authError}</div>
+            <button
+              type="button"
+              onClick={() => void loadAuthStatus()}
+              className="inline-flex items-center gap-1.5 bg-[#0B0E12] border border-[#24303D] hover:border-[#00FF88] px-3 py-1.5 rounded text-xs font-mono text-[#00FF88] cursor-pointer"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Retry Connection</span>
+            </button>
+          </div>
+        )}
       </div>
     );
   }
@@ -339,6 +379,7 @@ export default function App() {
                 <div className="grid grid-cols-1 gap-2">
                   {(
                     [
+                      ["health", "System Health Telemetry (Live)"],
                       ["username", "Username Intelligence (5 engines)"],
                       ["domain", "Domain Intelligence (7 engines)"],
                       ["email", "Email Security (4 engines)"],
@@ -360,8 +401,107 @@ export default function App() {
                 </div>
               </div>
             </div>
+
+            {/* Live System Health Summary Section */}
+            <div className="bg-[#11151A] border border-[#1F2730] rounded-lg p-5 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-semibold text-white">System Health</h3>
+                  <p className="text-xs text-[#64748B] mt-0.5">
+                    Real-time CPU, RAM, and network utilization across active operations
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActivePage("health")}
+                  className="inline-flex items-center gap-1.5 bg-[#0B0E12] border border-[#24303D] hover:border-[#00FF88] px-3 py-1.5 rounded text-xs font-mono text-[#00FF88] cursor-pointer self-start whitespace-nowrap shrink-0"
+                >
+                  <Activity className="w-3.5 h-3.5" />
+                  <span>Open Full Telemetry</span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-center">
+                <div className="space-y-3 font-mono text-xs">
+                  <div className="flex items-center justify-between border-b border-[#1F2730] pb-2">
+                    <span className="text-[#94A3B8]">CPU Load</span>
+                    <span className="text-[#00FF88] tabular-nums font-semibold">
+                      {(overviewHealth?.current.cpu_percent ?? 0).toFixed(1)}%
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between border-b border-[#1F2730] pb-2">
+                    <span className="text-[#94A3B8]">Memory</span>
+                    <span className="text-[#22D3EE] tabular-nums font-semibold">
+                      {(overviewHealth?.current.ram_percent ?? 0).toFixed(1)}%
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-[#94A3B8]">Net RX / TX</span>
+                    <span className="text-[#F59E0B] tabular-nums font-semibold">
+                      {(overviewHealth?.current.net_rx_kbps ?? 0).toFixed(1)} /{" "}
+                      {(overviewHealth?.current.net_tx_kbps ?? 0).toFixed(1)} KB/s
+                    </span>
+                  </div>
+                </div>
+
+                <div className="md:col-span-3 h-[120px] w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <AreaChart
+                      data={overviewHealth?.history || []}
+                      margin={{ top: 4, right: 6, left: -24, bottom: 0 }}
+                    >
+                      <defs>
+                        <linearGradient id="overviewCpuGrad" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor="#00FF88" stopOpacity={0.28} />
+                          <stop offset="95%" stopColor="#00FF88" stopOpacity={0.0} />
+                        </linearGradient>
+                        <linearGradient id="overviewRamGrad" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor="#22D3EE" stopOpacity={0.2} />
+                          <stop offset="95%" stopColor="#22D3EE" stopOpacity={0.0} />
+                        </linearGradient>
+                      </defs>
+                      <YAxis
+                        domain={[0, 100]}
+                        tick={{ fill: "#64748B", fontSize: 10, fontFamily: "JetBrains Mono" }}
+                        tickLine={false}
+                        axisLine={false}
+                      />
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: "#0B0E12",
+                          borderColor: "#24303D",
+                          fontSize: "11px",
+                          fontFamily: "JetBrains Mono",
+                        }}
+                      />
+                      <Area
+                        type="monotone"
+                        dataKey="cpu_percent"
+                        name="CPU %"
+                        stroke="#00FF88"
+                        strokeWidth={1.75}
+                        fill="url(#overviewCpuGrad)"
+                        isAnimationActive={false}
+                      />
+                      <Area
+                        type="monotone"
+                        dataKey="ram_percent"
+                        name="RAM %"
+                        stroke="#22D3EE"
+                        strokeWidth={1.75}
+                        fill="url(#overviewRamGrad)"
+                        isAnimationActive={false}
+                      />
+                    </AreaChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+            </div>
           </div>
         );
+
+      case "health":
+        return <SystemHealthView client={client} />;
 
       case "username":
         return (
